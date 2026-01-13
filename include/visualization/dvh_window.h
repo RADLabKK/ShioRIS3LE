@@ -3,11 +3,11 @@
 
 #include "dicom/dvh_calculator.h"
 #include <QButtonGroup>
+#include <QDoubleSpinBox>
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QListWidget>
-#include <QDoubleSpinBox>
 #include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QProgressBar>
@@ -59,7 +59,6 @@ signals:
 private slots:
   void onExportCSV();
   void onExportPNG();
-  void onExportPDF();
   void onSelectAll();
   void onSelectNone();
   void onRoiItemChanged(QListWidgetItem *item);
@@ -79,7 +78,6 @@ private:
   QPlainTextEdit *m_detailBox{nullptr};
   QPushButton *m_exportCsvButton{nullptr};
   QPushButton *m_exportPngButton{nullptr};
-  QPushButton *m_exportPdfButton{nullptr};
   QPushButton *m_allButton{nullptr};
   QPushButton *m_noneButton{nullptr};
   QLabel *m_roiNameLabel{nullptr};

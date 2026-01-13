@@ -5,9 +5,9 @@
 #include <QEvent>
 #include <QEventLoop>
 #include <QFileDialog>
+#include <QFont>
 #include <QHash>
 #include <QIcon>
-#include <QFont>
 #include <QMessageBox>
 #include <QPen>
 #include <QPixmap>
@@ -114,8 +114,9 @@ DVHWindow::DVHWindow(QWidget *parent) : QWidget(parent) {
   m_calcMaxSpin->setDecimals(3);
   m_calcMaxSpin->setSingleStep(0.1);
   m_calcMaxSpin->setSpecialValueText(tr("Auto(Max)"));
-  m_calcMaxSpin->setValue(0.0);  // Auto until data arrives
-  m_calcMaxSpin->setToolTip(tr("Clamp doses above this value when drawing DVH"));
+  m_calcMaxSpin->setValue(0.0); // Auto until data arrives
+  m_calcMaxSpin->setToolTip(
+      tr("Clamp doses above this value when drawing DVH"));
   // Button: Calc Max = MaxDose
   m_calcMax100Button = new QPushButton(tr("Calc Max = MaxDose"), this);
   m_calcMax100Button->setToolTip(tr("Set CalcMax to current maximum DVH dose"));
@@ -219,13 +220,10 @@ DVHWindow::DVHWindow(QWidget *parent) : QWidget(parent) {
   exportLayout->setVerticalSpacing(5);
   m_exportCsvButton = new QPushButton(tr("Export CSV"), this);
   m_exportPngButton = new QPushButton(tr("Export PNG"), this);
-  m_exportPdfButton = new QPushButton(tr("Export PDF"), this);
   m_exportCsvButton->setFixedHeight(btnHeight);
   m_exportPngButton->setFixedHeight(btnHeight);
-  m_exportPdfButton->setFixedHeight(btnHeight);
   exportLayout->addWidget(m_exportCsvButton, 0, 0);
   exportLayout->addWidget(m_exportPngButton, 0, 1);
-  exportLayout->addWidget(m_exportPdfButton, 1, 0, 1, 2);
   detailLayout->addLayout(exportLayout);
   detailLayout->setStretch(0, 1);
 
@@ -250,8 +248,6 @@ DVHWindow::DVHWindow(QWidget *parent) : QWidget(parent) {
           &DVHWindow::onExportCSV);
   connect(m_exportPngButton, &QPushButton::clicked, this,
           &DVHWindow::onExportPNG);
-  connect(m_exportPdfButton, &QPushButton::clicked, this,
-          &DVHWindow::onExportPDF);
   connect(m_allButton, &QPushButton::clicked, this, &DVHWindow::onSelectAll);
   connect(m_noneButton, &QPushButton::clicked, this, &DVHWindow::onSelectNone);
   // ユーザー操作のみで可視性を変更するため、itemChanged を使用
@@ -413,8 +409,9 @@ void DVHWindow::setDVHData(const std::vector<DVHCalculator::DVHData> &dvhData) {
           --i;
           continue;
         }
-        // Keep current check state to preserve user's intent for yet-to-be-computed ROIs
-        // Reset only the data index; it will be reassigned for ROIs with data below.
+        // Keep current check state to preserve user's intent for
+        // yet-to-be-computed ROIs Reset only the data index; it will be
+        // reassigned for ROIs with data below.
         itemMap.insert(name, item);
         item->setData(Qt::UserRole, -1);
       }
@@ -627,10 +624,12 @@ void DVHWindow::onCalcMaxTo100() {
   if (maxGy <= 0.0) {
     // Compute from data if not yet cached
     for (const auto &d : m_data) {
-      for (const auto &p : d.points) maxGy = std::max(maxGy, p.dose);
+      for (const auto &p : d.points)
+        maxGy = std::max(maxGy, p.dose);
     }
   }
-  if (maxGy < 0.0) maxGy = 0.0;
+  if (maxGy < 0.0)
+    maxGy = 0.0;
   if (m_calcMaxSpin) {
     // Setting the spin value will trigger onCalcMaxChanged and notify parent
     m_calcMaxSpin->setValue(maxGy);
@@ -919,9 +918,9 @@ void DVHWindow::onRoiItemChanged(QListWidgetItem *item) {
   if (!ok) {
     // Treat as not-yet-computed ROI (index = -1)
     idx = -1;
-    qWarning() << QString(
-                       "Item data missing/invalid for ROI '%1'. Treating as new.")
-                      .arg(roiName);
+    qWarning()
+        << QString("Item data missing/invalid for ROI '%1'. Treating as new.")
+               .arg(roiName);
   }
 
   qDebug() << QString("Processing item: %1, index: %2, data size: %3")
@@ -1472,12 +1471,6 @@ void DVHWindow::onExportPNG() {
     m_plot->savePng(fileName);
 }
 
-void DVHWindow::onExportPDF() {
-  QString fileName = QFileDialog::getSaveFileName(
-      this, tr("Export PDF"), QString(), "PDF Files (*.pdf)");
-  if (!fileName.isEmpty())
-    m_plot->savePdf(fileName);
-}
 void DVHWindow::onSelectAll() {
   qDebug() << "=== onSelectAll ===";
 

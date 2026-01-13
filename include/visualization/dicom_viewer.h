@@ -592,8 +592,8 @@ private:
   QPushButton *m_viewWindowLevelButtons[VIEW_COUNT]{nullptr};
   QPushButton *m_viewPanButtons[VIEW_COUNT]{nullptr};
   QPushButton *m_viewZoomButtons[VIEW_COUNT]{nullptr};
-  bool m_show3DImages[VIEW_COUNT]{true}; // 3D view CT image visibility
-  bool m_show3DLines[VIEW_COUNT]{true};  // 3D view slice line visibility
+  bool m_show3DImages[VIEW_COUNT]{true, true, true, true, true}; // 3D view CT image visibility
+  bool m_show3DLines[VIEW_COUNT]{true, true, true, true, true};  // 3D view slice line visibility
   QVector<StructureSurface> m_cachedStructureSurfaces;
   bool m_structureSurfacesDirty{true};
   QStringList m_imageSeriesDirs;

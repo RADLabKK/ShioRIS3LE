@@ -1,22 +1,25 @@
 #include "visualization/dicom_viewer.h"
-#include "web/web_server.h"
+#include "database/database_manager.h"
+#include "dicom/structure_surface.h"
 #include "export/usdz_exporter.h"
 #include "visualization/collapsible_group_box.h"
 #include "visualization/dose_profile_window.h"
 #include "visualization/opengl_3d_widget.h"
 #include "visualization/opengl_image_widget.h"
 #include "visualization/random_study_dialog.h"
-#include "dicom/structure_surface.h"
-#include "database/database_manager.h"
-#include <QApplication>
+#include "web/web_server.h"
 #include <QAbstractItemView>
-#include <QCoreApplication>
+#include <QApplication>
+#include <QBrush>
 #include <QButtonGroup>
 #include <QCheckBox>
 #include <QColor>
+#include <QComboBox>
+#include <QCoreApplication>
 #include <QCursor>
-#include <QDebug>
 #include <QDateTime>
+#include <QDebug>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QDoubleSpinBox>
 #include <QFile>
@@ -28,75 +31,70 @@
 #include <QFuture>
 #include <QFutureWatcher>
 #include <QGridLayout>
+#include <QGroupBox>
 #include <QHash>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QJsonValue>
-#include <QDialogButtonBox>
-#include <QLocale>
-#include <QLineF>
 #include <QLayoutItem>
+#include <QLineEdit>
+#include <QLineF>
+#include <QLocale>
 #include <QMatrix4x4>
 #include <QMenu>
-#include <QSettings>
 #include <QMessageBox>
-#include <QPainter>
-#include <QPen>
-#include <QPair>
-#include <QSizePolicy>
-#include <QInputDialog>
-#include <QBrush>
-#include <QPalette>
 #include <QMetaObject>
+#include <QPainter>
+#include <QPair>
+#include <QPalette>
+#include <QPen>
 #include <QPixmap>
 #include <QPointer>
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QSize>
 #include <QSizePolicy>
 #include <QSplitter>
-#include <QGroupBox>
-#include <QLineEdit>
-#include <QComboBox>
 
 #include "theme_manager.h"
+#include <QMap>
+#include <QRegularExpression>
 #include <QStackedWidget>
 #include <QStandardPaths>
-#include <QTableWidget>
-#include <QTableWidgetItem>
-#include <QVariant>
-#include <QUrl>
 #include <QStringList>
 #include <QStringView>
-#include <QRegularExpression>
-#include <array>
-#include <cmath>
-#include <initializer_list>
-#include <QMap>
+#include <QTableWidget>
+#include <QTableWidgetItem>
 #include <QTextCursor>
 #include <QThread>
 #include <QTimer>
-#include <QVector>
+#include <QUrl>
+#include <QVariant>
 #include <QVector3D>
+#include <QVector>
 #include <QtConcurrent>
 #include <QtGlobal>
-#include <utility>
-#include <atomic>
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <cmath>
-#include <iterator>
-#include <numeric>
 #include <dcmtk/dcmdata/dctk.h>
 #include <functional>
+#include <initializer_list>
+#include <iterator>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <opencv2/core.hpp>
 #include <random>
 #include <set>
+#include <utility>
 #include <vector>
 #ifdef USE_ONNXRUNTIME
 #include <onnxruntime_cxx_api.h>
@@ -315,9 +313,8 @@ cv::Mat resampleVolumeToReference(
       for (int x = 0; x < width; ++x) {
         QVector3D patient = reference.voxelToPatient(x, y, z);
         QVector3D srcVoxel = source.patientToVoxelContinuous(patient);
-        const double sampled =
-            sampleVolumeTrilinear(srcData, srcVoxel.x(), srcVoxel.y(),
-                                  srcVoxel.z());
+        const double sampled = sampleVolumeTrilinear(
+            srcData, srcVoxel.x(), srcVoxel.y(), srcVoxel.z());
         dstRow[x] = static_cast<short>(std::lround(sampled));
       }
     }
@@ -331,9 +328,8 @@ cv::Mat resampleVolumeToReference(
   if (depth > 1) {
     QVector<int> zIndices(depth);
     std::iota(zIndices.begin(), zIndices.end(), 0);
-    QFuture<void> future = QtConcurrent::map(zIndices, [&](int &zIndex) {
-      processSlice(zIndex);
-    });
+    QFuture<void> future =
+        QtConcurrent::map(zIndices, [&](int &zIndex) { processSlice(zIndex); });
     while (!future.isFinished()) {
       if (progressCallback)
         QCoreApplication::processEvents();
@@ -546,7 +542,7 @@ void DoseColorBar::paintEvent(QPaintEvent *event) {
       } else {
         // 正の線量の場合は0～maxDoseの範囲で正規化
         ratio = static_cast<float>((dose - std::max(0.0, m_minDose)) /
-                                    (m_maxDose - std::max(0.0, m_minDose)));
+                                   (m_maxDose - std::max(0.0, m_minDose)));
       }
 
       QRgb color = mapDoseToColor(ratio);
@@ -689,7 +685,8 @@ class DoseItemWidget : public CollapsibleGroupBox {
 public:
   explicit DoseItemWidget(const QString &filename, double maxDose,
                           QWidget *parent = nullptr)
-      : CollapsibleGroupBox(filename, parent), m_filename(filename), m_isSaved(false) {
+      : CollapsibleGroupBox(filename, parent), m_filename(filename),
+        m_isSaved(false) {
     m_check = new QCheckBox();
     m_check->setChecked(true);
     addHeaderWidget(m_check, true);
@@ -697,8 +694,10 @@ public:
     // Add Save button
     m_saveButton = new QPushButton(tr("Save"));
     m_saveButton->setMaximumWidth(60);
-    m_saveButton->setToolTip(tr("Save dose distribution to DICOM RT-Dose file"));
-    connect(m_saveButton, &QPushButton::clicked, this, &DoseItemWidget::saveRequested);
+    m_saveButton->setToolTip(
+        tr("Save dose distribution to DICOM RT-Dose file"));
+    connect(m_saveButton, &QPushButton::clicked, this,
+            &DoseItemWidget::saveRequested);
     addHeaderWidget(m_saveButton, false);
 
     auto *main = new QVBoxLayout();
@@ -707,12 +706,13 @@ public:
     ThemeManager &theme = ThemeManager::instance();
     QObject::connect(&theme, &ThemeManager::textColorChanged, this,
                      [this](const QColor &color) {
-                       bool isDefault = qFuzzyIsNull(m_dataFr->value() - 1.0) &&
-                                        qFuzzyIsNull(m_displayFr->value() - 1.0) &&
-                                        qFuzzyIsNull(m_factor->value() - 1.0) &&
-                                        qFuzzyIsNull(m_shiftX->value()) &&
-                                        qFuzzyIsNull(m_shiftY->value()) &&
-                                        qFuzzyIsNull(m_shiftZ->value());
+                       bool isDefault =
+                           qFuzzyIsNull(m_dataFr->value() - 1.0) &&
+                           qFuzzyIsNull(m_displayFr->value() - 1.0) &&
+                           qFuzzyIsNull(m_factor->value() - 1.0) &&
+                           qFuzzyIsNull(m_shiftX->value()) &&
+                           qFuzzyIsNull(m_shiftY->value()) &&
+                           qFuzzyIsNull(m_shiftZ->value());
                        if (isDefault)
                          setTitleColor(color);
                      });
@@ -722,9 +722,9 @@ public:
     main->addWidget(m_maxLabel);
 
     QGroupBox *box = new QGroupBox(tr("Settings"));
-    theme.applyTextColor(box, QStringLiteral(
-                                 "QGroupBox { color: %1; } QGroupBox::title { "
-                                 "color: %1; }"));
+    theme.applyTextColor(
+        box, QStringLiteral("QGroupBox { color: %1; } QGroupBox::title { "
+                            "color: %1; }"));
     box->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
     QFormLayout *form = new QFormLayout(box);
     form->setLabelAlignment(Qt::AlignLeft);
@@ -754,8 +754,9 @@ public:
     // Collapsible Shift section
     auto *shiftBox = new CollapsibleGroupBox(tr("Dose Shift (mm)"));
     shiftBox->setTitleColor(theme.textColor());
-    QObject::connect(&theme, &ThemeManager::textColorChanged, shiftBox,
-                     [shiftBox](const QColor &color) { shiftBox->setTitleColor(color); });
+    QObject::connect(
+        &theme, &ThemeManager::textColorChanged, shiftBox,
+        [shiftBox](const QColor &color) { shiftBox->setTitleColor(color); });
     shiftBox->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
     auto *shiftLayout = new QFormLayout();
     m_shiftX = new QDoubleSpinBox();
@@ -937,12 +938,12 @@ DicomViewer::DicomViewer(QWidget *parent, bool showControls)
     connect(m_webServer, &WebServer::serverStarted, this, [](quint16 port) {
       qInfo() << "Vision Pro Web Server started on port" << port;
     });
-    connect(m_webServer, &WebServer::serverStopped, this, []() {
-      qInfo() << "Vision Pro Web Server stopped";
-    });
+    connect(m_webServer, &WebServer::serverStopped, this,
+            []() { qInfo() << "Vision Pro Web Server stopped"; });
     // Auto-start web server with HTTPS enabled for Vision Pro WebXR support
     // Use port 8443 for HTTPS (default SSL port for development)
-    // If SSL certificates are not available, it will fall back to HTTP on port 8080
+    // If SSL certificates are not available, it will fall back to HTTP on port
+    // 8080
     bool useSSL = true;
     quint16 port = useSSL ? 8443 : 8080;
     m_webServer->start(port, useSSL);
@@ -1119,33 +1120,46 @@ void DicomViewer::setupUI() {
     m_orientationButtons[i] = new QPushButton(m_viewContainers[i]);
     m_orientationButtons[i]->setMaximumHeight(25);
     const QString topButtonStyle =
-        QStringLiteral(
-            "QPushButton {"
-            "    background-color: rgba(0,0,0,180);"
-            "    color: %1;"
-            "    border: 1px solid #444444;"
-            "    padding: 2px 8px;"
-            "    font-size: 10px;"
-            "}"
-            "QPushButton:hover {"
-            "    background-color: rgba(50,50,150,200);"
-            "}");
+        QStringLiteral("QPushButton {"
+                       "    background-color: rgba(0,0,0,180);"
+                       "    color: %1;"
+                       "    border: 1px solid #444444;"
+                       "    padding: 2px 8px;"
+                       "    font-size: 10px;"
+                       "}"
+                       "QPushButton:hover {"
+                       "    background-color: rgba(50,50,150,200);"
+                       "}");
     const QString interactionButtonStyle =
-        QStringLiteral(
-            "QPushButton {"
-            "    background-color: rgba(0,0,0,180);"
-            "    color: %1;"
-            "    border: 1px solid #444444;"
-            "    padding: 2px 6px;"
-            "    font-size: 10px;"
-            "}"
-            "QPushButton:hover {"
-            "    background-color: rgba(50,50,150,200);"
-            "}"
-            "QPushButton:checked {"
-            "    background-color: #FF6B35;"
-            "    border: 1px solid #FF6B35;"
-            "}");
+        QStringLiteral("QPushButton {"
+                       "    background-color: rgba(0,0,0,180);"
+                       "    color: %1;"
+                       "    border: 1px solid #444444;"
+                       "    padding: 2px 6px;"
+                       "    font-size: 10px;"
+                       "}"
+                       "QPushButton:hover {"
+                       "    background-color: rgba(50,50,150,200);"
+                       "}"
+                       "QPushButton:checked {"
+                       "    background-color: #FF6B35;"
+                       "    border: 1px solid #FF6B35;"
+                       "}");
+    const QString toggleButtonStyle3D =
+        QStringLiteral("QPushButton {"
+                       "    background-color: rgba(0,0,0,180);"
+                       "    color: %1;"
+                       "    border: 1px solid #444444;"
+                       "    padding: 2px 8px;"
+                       "    font-size: 10px;"
+                       "}"
+                       "QPushButton:hover {"
+                       "    background-color: rgba(50,50,150,200);"
+                       "}"
+                       "QPushButton:checked {"
+                       "    background-color: #FF6B35;"
+                       "    border: 1px solid #FF6B35;"
+                       "}");
     theme.applyTextColor(m_orientationButtons[i], topButtonStyle);
     connect(m_orientationButtons[i], &QPushButton::clicked, this,
             [this, i]() { showOrientationMenuForView(i); });
@@ -1154,21 +1168,27 @@ void DicomViewer::setupUI() {
     // Image toggle button (for 3D view only)
     m_imageToggleButtons[i] = new QPushButton(m_viewContainers[i]);
     m_imageToggleButtons[i]->setText("Image");
+    m_imageToggleButtons[i]->setCheckable(true);
+    m_imageToggleButtons[i]->setChecked(m_show3DImages[i]);
     m_imageToggleButtons[i]->setMaximumHeight(25);
-    theme.applyTextColor(m_imageToggleButtons[i], topButtonStyle);
-    connect(m_imageToggleButtons[i], &QPushButton::clicked, this,
+    theme.applyTextColor(m_imageToggleButtons[i], toggleButtonStyle3D);
+    connect(m_imageToggleButtons[i], &QPushButton::toggled, this,
             [this, i]() { onImageToggleClicked(i); });
-    m_imageToggleButtons[i]->setVisible(false); // Hidden by default, shown only in 3D view
+    m_imageToggleButtons[i]->setVisible(
+        false); // Hidden by default, shown only in 3D view
     m_imageToggleButtons[i]->raise();
 
     // Line toggle button (for 3D view only - Structure Lines)
     m_lineToggleButtons[i] = new QPushButton(m_viewContainers[i]);
     m_lineToggleButtons[i]->setText("Line");
+    m_lineToggleButtons[i]->setCheckable(true);
+    m_lineToggleButtons[i]->setChecked(m_show3DLines[i]);
     m_lineToggleButtons[i]->setMaximumHeight(25);
-    theme.applyTextColor(m_lineToggleButtons[i], topButtonStyle);
-    connect(m_lineToggleButtons[i], &QPushButton::clicked, this,
+    theme.applyTextColor(m_lineToggleButtons[i], toggleButtonStyle3D);
+    connect(m_lineToggleButtons[i], &QPushButton::toggled, this,
             [this, i]() { onLineToggleClicked(i); });
-    m_lineToggleButtons[i]->setVisible(false); // Hidden by default, shown only in 3D view
+    m_lineToggleButtons[i]->setVisible(
+        false); // Hidden by default, shown only in 3D view
     m_lineToggleButtons[i]->raise();
 
     // Export button (for 3D view only - VisionPro USDZ export)
@@ -1178,7 +1198,8 @@ void DicomViewer::setupUI() {
     theme.applyTextColor(m_exportButtons[i], topButtonStyle);
     connect(m_exportButtons[i], &QPushButton::clicked, this,
             [this, i]() { onExportButtonClicked(i); });
-    m_exportButtons[i]->setVisible(false); // Hidden by default, shown only in 3D view
+    m_exportButtons[i]->setVisible(
+        false); // Hidden by default, shown only in 3D view
     m_exportButtons[i]->raise();
 
     m_imageSeriesButtons[i] = new QPushButton(m_viewContainers[i]);
@@ -1341,8 +1362,7 @@ void DicomViewer::setupUI() {
   // Window Level controls
   m_windowLevelGroup = new CollapsibleGroupBox("Window Level");
   m_windowLevelGroup->setTitleColor(theme.textColor());
-  QObject::connect(&theme, &ThemeManager::textColorChanged,
-                   m_windowLevelGroup,
+  QObject::connect(&theme, &ThemeManager::textColorChanged, m_windowLevelGroup,
                    [group = m_windowLevelGroup](const QColor &color) {
                      group->setTitleColor(color);
                    });
@@ -1405,22 +1425,20 @@ void DicomViewer::setupUI() {
   // Window/Level調整・Pan・Zoom ボタン
   m_windowLevelButton = new QPushButton("W/L Adjust");
   m_windowLevelButton->setCheckable(true);
-  const QString wlButtonStyle =
-      QStringLiteral(
-          "QPushButton {"
-          "    background-color: #444444;"
-          "    color: %1;"
-          "    border: 1px solid #666666;"
-          "    padding: 5px;"
-          "    border-radius: 3px;"
-          "}"
-          "QPushButton:hover {"
-          "    background-color: #555555;"
-          "}"
-          "QPushButton:checked {"
-          "    background-color: #FF6B35;"
-          "    border: 1px solid #FF6B35;"
-          "}");
+  const QString wlButtonStyle = QStringLiteral("QPushButton {"
+                                               "    background-color: #444444;"
+                                               "    color: %1;"
+                                               "    border: 1px solid #666666;"
+                                               "    padding: 5px;"
+                                               "    border-radius: 3px;"
+                                               "}"
+                                               "QPushButton:hover {"
+                                               "    background-color: #555555;"
+                                               "}"
+                                               "QPushButton:checked {"
+                                               "    background-color: #FF6B35;"
+                                               "    border: 1px solid #FF6B35;"
+                                               "}");
   theme.applyTextColor(m_windowLevelButton, wlButtonStyle);
   m_panButton = new QPushButton("Pan");
   m_panButton->setCheckable(true);
@@ -1618,8 +1636,8 @@ void DicomViewer::setupUI() {
   pointWidthLayout->addWidget(m_showPointsCheck);
 
   QLabel *lineWidthLabel = new QLabel("Width");
-  theme.applyTextColor(
-      lineWidthLabel, QStringLiteral("font-size:10px; color:%1;"));
+  theme.applyTextColor(lineWidthLabel,
+                       QStringLiteral("font-size:10px; color:%1;"));
   m_structureLineWidthSpin = new QSpinBox();
   m_structureLineWidthSpin->setRange(1, 3);
   m_structureLineWidthSpin->setValue(m_structureLineWidth);
@@ -1893,7 +1911,8 @@ struct FusionSeriesMetadata {
   double level{std::numeric_limits<double>::quiet_NaN()};
 };
 
-bool loadFusionVolumeFromDirectory(const QString &directory, DicomVolume &volume,
+bool loadFusionVolumeFromDirectory(const QString &directory,
+                                   DicomVolume &volume,
                                    FusionSeriesMetadata *outMeta = nullptr) {
   QDir dir(directory);
   if (!dir.exists())
@@ -2018,16 +2037,14 @@ bool DicomViewer::loadDicomDirectory(const QString &directory, bool loadCt,
   m_imageSeriesDirs = seriesDirs;
   m_imageSeriesModalities = seriesModalities;
   m_activeImageSeriesIndex = resolvedIndex;
-  m_primaryImageSeriesIndex =
-      (primarySeriesIndex < 0) ? 0 : primarySeriesIndex;
+  m_primaryImageSeriesIndex = (primarySeriesIndex < 0) ? 0 : primarySeriesIndex;
   m_seriesVolumeCache.clear();
   m_seriesVolumeCache.resize(m_imageSeriesDirs.size());
   double defaultWindow = m_windowSlider ? m_windowSlider->value() : 256.0;
   double defaultLevel = m_levelSlider ? m_levelSlider->value() : 128.0;
   m_seriesWindowValues =
       QVector<double>(m_imageSeriesDirs.size(), defaultWindow);
-  m_seriesLevelValues =
-      QVector<double>(m_imageSeriesDirs.size(), defaultLevel);
+  m_seriesLevelValues = QVector<double>(m_imageSeriesDirs.size(), defaultLevel);
   m_seriesWindowLevelInitialized =
       QVector<bool>(m_imageSeriesDirs.size(), false);
 
@@ -2141,8 +2158,7 @@ bool DicomViewer::loadDicomDirectory(const QString &directory, bool loadCt,
       haveActiveOriginal = true;
       activeOriginalVolume = m_volume;
 
-      if (primarySeriesIndex >= 0 &&
-          primarySeriesIndex < seriesDirs.size()) {
+      if (primarySeriesIndex >= 0 && primarySeriesIndex < seriesDirs.size()) {
         if (primarySeriesIndex == resolvedIndex) {
           baseVolumeForAlignment = m_volume;
           baseVolumeAvailable = true;
@@ -2169,9 +2185,8 @@ bool DicomViewer::loadDicomDirectory(const QString &directory, bool loadCt,
         std::unique_ptr<QProgressDialog> progressDialog;
         if (sliceCount > 0) {
           auto dialog = std::make_unique<QProgressDialog>(
-              tr("Image%1 を座標合わせ中...")
-                  .arg(resolvedIndex + 1),
-              QString(), 0, sliceCount, this);
+              tr("Image%1 を座標合わせ中...").arg(resolvedIndex + 1), QString(),
+              0, sliceCount, this);
           dialog->setWindowModality(Qt::ApplicationModal);
           dialog->setCancelButton(nullptr);
           dialog->setMinimumDuration(0);
@@ -2401,8 +2416,7 @@ bool DicomViewer::loadDicomDirectory(const QString &directory, bool loadCt,
   if (loaded) {
     m_aiHasDicomSource = true;
     m_aiCurrentDicomSourceIsDirectory = true;
-    m_aiCurrentDicomSourcePath =
-        QDir(directory).absolutePath();
+    m_aiCurrentDicomSourcePath = QDir(directory).absolutePath();
   }
   return loaded;
 }
@@ -2416,18 +2430,16 @@ bool DicomViewer::showExternalImageSeries(const QString &directory,
   if (volume.depth() <= 0 || volume.width() <= 0 || volume.height() <= 0)
     return false;
 
-  const double useWindow = window > 0.0
-                               ? window
-                               : (m_windowSlider ? m_windowSlider->value()
-                                                 : 256.0);
+  const double useWindow =
+      window > 0.0 ? window
+                   : (m_windowSlider ? m_windowSlider->value() : 256.0);
   const double useLevel =
-      std::isfinite(level)
-          ? level
-          : (m_levelSlider ? m_levelSlider->value() : 128.0);
+      std::isfinite(level) ? level
+                           : (m_levelSlider ? m_levelSlider->value() : 128.0);
 
   int mid = volume.depth() / 2;
-  QImage slice = volume.getSlice(mid, DicomVolume::Orientation::Axial, useWindow,
-                                 useLevel);
+  QImage slice = volume.getSlice(mid, DicomVolume::Orientation::Axial,
+                                 useWindow, useLevel);
   if (slice.isNull())
     return false;
 
@@ -2492,12 +2504,13 @@ bool DicomViewer::loadRTDoseFile(const QString &filename, bool activate) {
     QVector3D ctCenter =
         m_volume.voxelToPatient(m_volume.width() / 2.0, m_volume.height() / 2.0,
                                 m_volume.depth() / 2.0);
-    QVector3D doseVoxel =
-        resampleSource->patientToVoxelContinuous(ctCenter);
-    bool inBounds =
-        (doseVoxel.x() >= -0.5 && doseVoxel.x() < resampleSource->width() - 0.5 &&
-         doseVoxel.y() >= -0.5 && doseVoxel.y() < resampleSource->height() - 0.5 &&
-         doseVoxel.z() >= -0.5 && doseVoxel.z() < resampleSource->depth() - 0.5);
+    QVector3D doseVoxel = resampleSource->patientToVoxelContinuous(ctCenter);
+    bool inBounds = (doseVoxel.x() >= -0.5 &&
+                     doseVoxel.x() < resampleSource->width() - 0.5 &&
+                     doseVoxel.y() >= -0.5 &&
+                     doseVoxel.y() < resampleSource->height() - 0.5 &&
+                     doseVoxel.z() >= -0.5 &&
+                     doseVoxel.z() < resampleSource->depth() - 0.5);
     qDebug() << QString("[Dose Align] CT center -> Dose voxel (%1,%2,%3) | "
                         "in-bounds: %4")
                     .arg(doseVoxel.x(), 0, 'f', 2)
@@ -2551,16 +2564,14 @@ bool DicomViewer::loadRTDoseFile(const QString &filename, bool activate) {
       updateColorBars();
       updateImage();
     });
-    connect(widget, &DoseItemWidget::visibilityChanged, this,
-            [this](bool) {
-              onDoseCalculateClicked();
-              updateDoseShiftLabels();
-            });
+    connect(widget, &DoseItemWidget::visibilityChanged, this, [this](bool) {
+      onDoseCalculateClicked();
+      updateDoseShiftLabels();
+    });
 
     // Connect save button
-    connect(widget, &DoseItemWidget::saveRequested, this, [this, widget]() {
-      onDoseSaveRequested(widget);
-    });
+    connect(widget, &DoseItemWidget::saveRequested, this,
+            [this, widget]() { onDoseSaveRequested(widget); });
   }
 
   if (activate)
@@ -2610,9 +2621,10 @@ bool DicomViewer::loadRTStructFile(const QString &filename) {
       QString name = m_rtstruct.roiName(r).trimmed();
       roiNames << name;
       QListWidgetItem *it = new QListWidgetItem(name);
-      bool isDefaultHidden = name.compare("Outer Contour", Qt::CaseInsensitive) == 0 ||
-                             name.compare("Outour Contour", Qt::CaseInsensitive) == 0 ||
-                             name.compare("Body", Qt::CaseInsensitive) == 0;
+      bool isDefaultHidden =
+          name.compare("Outer Contour", Qt::CaseInsensitive) == 0 ||
+          name.compare("Outour Contour", Qt::CaseInsensitive) == 0 ||
+          name.compare("Body", Qt::CaseInsensitive) == 0;
       it->setCheckState(isDefaultHidden ? Qt::Unchecked : Qt::Checked);
       if (isDefaultHidden) {
         m_rtstruct.setROIVisible(r, false);
@@ -2757,20 +2769,22 @@ void DicomViewer::clearImage() {
       m_3dWidgets[i]->setStructureLines(StructureLine3DList());
       m_3dWidgets[i]->setActiveSourcePoints(QVector<QVector3D>());
       m_3dWidgets[i]->setInactiveSourcePoints(QVector<QVector3D>());
-      m_3dWidgets[i]->setActiveSourceSegments(QVector<QPair<QVector3D, QVector3D>>());
-      m_3dWidgets[i]->setInactiveSourceSegments(QVector<QPair<QVector3D, QVector3D>>());
+      m_3dWidgets[i]->setActiveSourceSegments(
+          QVector<QPair<QVector3D, QVector3D>>());
+      m_3dWidgets[i]->setInactiveSourceSegments(
+          QVector<QPair<QVector3D, QVector3D>>());
       m_3dWidgets[i]->setDoseIsosurfaces(QVector<DoseIsosurface>());
       m_3dWidgets[i]->setStructureSurfaces(QVector<StructureSurface>());
       // Reset slices to empty images
-      m_3dWidgets[i]->setSlices(QImage(), 0, QImage(), 0, QImage(), 0,
-                                 1, 1, 1, 1.0, 1.0, 1.0);
+      m_3dWidgets[i]->setSlices(QImage(), 0, QImage(), 0, QImage(), 0, 1, 1, 1,
+                                1.0, 1.0, 1.0);
     }
     if (m_profileWidgets[i]) {
       // Clear all dose profile data
       m_profileWidgets[i]->setROINames(QStringList());
       m_profileWidgets[i]->setDicomData(nullptr, nullptr, nullptr);
       m_profileWidgets[i]->setProfile(QVector<double>(), QVector<double>(),
-                                       QVector<DoseProfileWindow::Segment>());
+                                      QVector<DoseProfileWindow::Segment>());
     }
   }
 
@@ -3162,7 +3176,8 @@ bool DicomViewer::ensureDvhDataReady(int roiIndex,
     return false;
   }
   if (roiIndex < 0 || roiIndex >= m_rtstruct.roiCount()) {
-    qWarning() << QString("Invalid ROI index for DVH request: %1").arg(roiIndex);
+    qWarning()
+        << QString("Invalid ROI index for DVH request: %1").arg(roiIndex);
     return false;
   }
   if (m_dvhWatchers.contains(roiIndex)) {
@@ -3178,8 +3193,9 @@ bool DicomViewer::ensureDvhDataReady(int roiIndex,
     double maxDose = m_resampledDose.maxDose();
     double binSize = maxDose > 0.0 ? maxDose / 200.0 : 0.25;
     try {
-      auto data = DVHCalculator::calculateSingleROI(
-          m_volume, m_resampledDose, m_rtstruct, roiIndex, binSize, nullptr, {});
+      auto data = DVHCalculator::calculateSingleROI(m_volume, m_resampledDose,
+                                                    m_rtstruct, roiIndex,
+                                                    binSize, nullptr, {});
       data.isVisible = true;
       m_dvhData[roiIndex] = std::move(data);
     } catch (const std::exception &e) {
@@ -3268,30 +3284,28 @@ QString DicomViewer::formatDvhMetrics(const DVHCalculator::DVHData &data,
       if (ok) {
         double val = doseAtVolumePercent(data, vol);
         parts << QStringLiteral("%1=%2 Gy")
-                      .arg(trimmed.toUpper(),
-                           QString::number(val, 'f', 2));
+                     .arg(trimmed.toUpper(), QString::number(val, 'f', 2));
       }
     } else if (lower.startsWith(QLatin1Char('v')) && lower.length() > 1) {
       bool ok = false;
       double dose = trimmed.mid(1).toDouble(&ok);
       if (ok) {
         double vol = volumeAtDoseGy(data, dose);
-        parts << QStringLiteral("%1=%2%%")
-                      .arg(trimmed.toUpper(),
-                           QString::number(vol, 'f', 1));
+        parts << QStringLiteral("%1=%2%%").arg(trimmed.toUpper(),
+                                               QString::number(vol, 'f', 1));
       }
     } else if (lower == QStringLiteral("dmean") ||
                lower == QStringLiteral("mean")) {
       parts << QStringLiteral("DMEAN=%1 Gy")
-                    .arg(QString::number(data.meanDose, 'f', 2));
+                   .arg(QString::number(data.meanDose, 'f', 2));
     } else if (lower == QStringLiteral("dmax") ||
                lower == QStringLiteral("max")) {
       parts << QStringLiteral("DMAX=%1 Gy")
-                    .arg(QString::number(data.maxDose, 'f', 2));
+                   .arg(QString::number(data.maxDose, 'f', 2));
     } else if (lower == QStringLiteral("dmin") ||
                lower == QStringLiteral("min")) {
       parts << QStringLiteral("DMIN=%1 Gy")
-                    .arg(QString::number(data.minDose, 'f', 2));
+                   .arg(QString::number(data.minDose, 'f', 2));
     }
   }
   return parts.join(QStringLiteral(", "));
@@ -3308,9 +3322,8 @@ void DicomViewer::refreshDvhWidgets() {
 }
 
 bool DicomViewer::runDpsdAnalysis(const QString &roiName,
-                                   const QString &sampleRoiName,
-                                   double startMm, double endMm,
-                                   DPSDCalculator::Mode mode) {
+                                  const QString &sampleRoiName, double startMm,
+                                  double endMm, DPSDCalculator::Mode mode) {
   if (!isVolumeLoaded() || !m_doseLoaded || !m_rtstructLoaded ||
       !m_resampledDose.isResampled()) {
     return false;
@@ -3345,8 +3358,8 @@ bool DicomViewer::runDpsdAnalysis(const QString &roiName,
           mode, sampleIndex, nullptr);
     }
   } catch (const std::exception &e) {
-    qWarning() << QString("DPSD analysis failed: %1")
-                      .arg(QString::fromUtf8(e.what()));
+    qWarning()
+        << QString("DPSD analysis failed: %1").arg(QString::fromUtf8(e.what()));
     return false;
   }
 
@@ -3356,9 +3369,9 @@ bool DicomViewer::runDpsdAnalysis(const QString &roiName,
 
   QStringList lines;
   lines << tr("DPSD解析結果: ROI=%1, モード=%2")
-               .arg(roiName,
-                    mode == DPSDCalculator::Mode::Mode2D ? QStringLiteral("2D")
-                                                         : QStringLiteral("3D"));
+               .arg(roiName, mode == DPSDCalculator::Mode::Mode2D
+                                 ? QStringLiteral("2D")
+                                 : QStringLiteral("3D"));
   lines << tr("距離範囲: %1 mm ～ %2 mm (ステップ 2.0 mm)")
                .arg(QString::number(startMm, 'f', 1),
                     QString::number(endMm, 'f', 1));
@@ -3375,15 +3388,12 @@ bool DicomViewer::runDpsdAnalysis(const QString &roiName,
     double dmean = roiResult.meanDoseGy[static_cast<size_t>(i)];
     QString line =
         tr("距離%1mm: min=%2 Gy, max=%3 Gy, mean=%4 Gy")
-            .arg(QString::number(dist, 'f', 1),
-                 QString::number(dmin, 'f', 2),
-                 QString::number(dmax, 'f', 2),
-                 QString::number(dmean, 'f', 2));
+            .arg(QString::number(dist, 'f', 1), QString::number(dmin, 'f', 2),
+                 QString::number(dmax, 'f', 2), QString::number(dmean, 'f', 2));
     if (!sampleResult.distancesMm.empty() &&
         sampleResult.distancesMm.size() == roiResult.distancesMm.size()) {
       double smean = sampleResult.meanDoseGy[static_cast<size_t>(i)];
-      line += tr(" (sample mean=%1 Gy)")
-                  .arg(QString::number(smean, 'f', 2));
+      line += tr(" (sample mean=%1 Gy)").arg(QString::number(smean, 'f', 2));
     }
     lines << line;
   }
@@ -3396,15 +3406,12 @@ bool DicomViewer::runDpsdAnalysis(const QString &roiName,
     double dmean = roiResult.meanDoseGy[static_cast<size_t>(i)];
     QString line =
         tr("距離%1mm: min=%2 Gy, max=%3 Gy, mean=%4 Gy")
-            .arg(QString::number(dist, 'f', 1),
-                 QString::number(dmin, 'f', 2),
-                 QString::number(dmax, 'f', 2),
-                 QString::number(dmean, 'f', 2));
+            .arg(QString::number(dist, 'f', 1), QString::number(dmin, 'f', 2),
+                 QString::number(dmax, 'f', 2), QString::number(dmean, 'f', 2));
     if (!sampleResult.distancesMm.empty() &&
         sampleResult.distancesMm.size() == roiResult.distancesMm.size()) {
       double smean = sampleResult.meanDoseGy.back();
-      line += tr(" (sample mean=%1 Gy)")
-                  .arg(QString::number(smean, 'f', 2));
+      line += tr(" (sample mean=%1 Gy)").arg(QString::number(smean, 'f', 2));
     }
     lines << line;
   }
@@ -3593,13 +3600,12 @@ void DicomViewer::updateImage(int viewIndex, bool updateStructure) {
         converted.color = line.color;
         doseLines.append(converted);
       }
-      qDebug() << QString("Isodose line paths: %1")
-                      .arg(doseLines.size());
+      qDebug() << QString("Isodose line paths: %1").arg(doseLines.size());
     } else {
       // 線量オーバーレイを取得
-      QImage overlay = m_resampledDose.getSlice(
-          ctIndex, ori, m_doseMinRange, m_doseMaxRange, m_doseDisplayMode,
-          m_doseReference);
+      QImage overlay =
+          m_resampledDose.getSlice(ctIndex, ori, m_doseMinRange, m_doseMaxRange,
+                                   m_doseDisplayMode, m_doseReference);
 
       if (!overlay.isNull()) {
         QPainter painter(&displayImg);
@@ -3674,9 +3680,9 @@ void DicomViewer::updateImage(int viewIndex, bool updateStructure) {
         m_profileLine.points.size() >= 2) {
       sPoints.append({m_profileLine.points[0], m_profileLine.color});
       sPoints.append({m_profileLine.points[1], m_profileLine.color});
-  }
-  m_imageWidgets[viewIndex]->setStructureLines(sLines);
-  m_imageWidgets[viewIndex]->setStructurePoints(sPoints);
+    }
+    m_imageWidgets[viewIndex]->setStructureLines(sLines);
+    m_imageWidgets[viewIndex]->setStructurePoints(sPoints);
   }
   // Prepare slice position lines container early so guides can append
   StructureLineList sliceLines;
@@ -4157,8 +4163,7 @@ void DicomViewer::updateImageInfo() {
         for (int iy : ys)
           for (int iz : zs) {
             // Origin is now at voxel center, so use integer indices directly
-            QVector3D p =
-                m_doseVolume.voxelToPatientNative(ix, iy, iz);
+            QVector3D p = m_doseVolume.voxelToPatientNative(ix, iy, iz);
             upd(minX, maxX, p.x());
             upd(minY, maxY, p.y());
             upd(minZ, maxZ, p.z());
@@ -4408,8 +4413,7 @@ std::optional<double> DicomViewer::sampleCtValue(const QVector3D &voxel) const {
   const double x = voxel.x();
   const double y = voxel.y();
   const double z = voxel.z();
-  if (x < 0.0 || y < 0.0 || z < 0.0 || x >= w - 1 || y >= h - 1 ||
-      z >= d - 1)
+  if (x < 0.0 || y < 0.0 || z < 0.0 || x >= w - 1 || y >= h - 1 || z >= d - 1)
     return std::nullopt;
 
   const int type = vol.type();
@@ -4457,7 +4461,8 @@ std::optional<double> DicomViewer::sampleCtValue(const QVector3D &voxel) const {
   return c0 * (1.0 - zd) + c1 * zd;
 }
 
-std::optional<double> DicomViewer::sampleDoseValue(const QVector3D &voxel) const {
+std::optional<double>
+DicomViewer::sampleDoseValue(const QVector3D &voxel) const {
   if (!m_resampledDose.isResampled())
     return std::nullopt;
   const int w = m_resampledDose.width();
@@ -4466,8 +4471,7 @@ std::optional<double> DicomViewer::sampleDoseValue(const QVector3D &voxel) const
   const double x = voxel.x();
   const double y = voxel.y();
   const double z = voxel.z();
-  if (x < 0.0 || y < 0.0 || z < 0.0 || x >= w - 1 || y >= h - 1 ||
-      z >= d - 1)
+  if (x < 0.0 || y < 0.0 || z < 0.0 || x >= w - 1 || y >= h - 1 || z >= d - 1)
     return std::nullopt;
 
   const int x0 = static_cast<int>(std::floor(x));
@@ -4511,7 +4515,8 @@ void DicomViewer::updateCoordLabel(int viewIndex, const QPoint &pos) {
         m_cursorDoseLabels[viewIndex]->hide();
       m_imageWidgets[viewIndex]->clearCursorCross();
       // Clear stored coordinates
-      m_lastPatientCoordinates[viewIndex] = QVector3D(qQNaN(), qQNaN(), qQNaN());
+      m_lastPatientCoordinates[viewIndex] =
+          QVector3D(qQNaN(), qQNaN(), qQNaN());
     }
     return;
   }
@@ -4538,9 +4543,9 @@ void DicomViewer::updateCoordLabel(int viewIndex, const QPoint &pos) {
   int ix = static_cast<int>(std::round(voxel.x()));
   int iy = static_cast<int>(std::round(voxel.y()));
   int iz = static_cast<int>(std::round(voxel.z()));
-  const bool voxelInBounds =
-      ix >= 0 && ix < m_volume.width() && iy >= 0 && iy < m_volume.height() &&
-      iz >= 0 && iz < m_volume.depth();
+  const bool voxelInBounds = ix >= 0 && ix < m_volume.width() && iy >= 0 &&
+                             iy < m_volume.height() && iz >= 0 &&
+                             iz < m_volume.depth();
 
   bool ctShown = false;
   int ctValue = 0;
@@ -4553,8 +4558,7 @@ void DicomViewer::updateCoordLabel(int viewIndex, const QPoint &pos) {
         ctShown = true;
         break;
       case CV_16UC1:
-        ctValue =
-            static_cast<int>(volumeData.at<unsigned short>(iz, iy, ix));
+        ctValue = static_cast<int>(volumeData.at<unsigned short>(iz, iy, ix));
         ctShown = true;
         break;
       case CV_8UC1:
@@ -4724,40 +4728,39 @@ void DicomViewer::updateSliderPosition() {
         m_orientationButtons[viewIndex]->move(x, 4);
         m_orientationButtons[viewIndex]->raise();
         m_orientationButtons[viewIndex]->show();
-        maxHeight = std::max(maxHeight, m_orientationButtons[viewIndex]->height());
+        maxHeight =
+            std::max(maxHeight, m_orientationButtons[viewIndex]->height());
         x += m_orientationButtons[viewIndex]->width() + 4;
       }
       if (m_imageToggleButtons[viewIndex] &&
           m_imageToggleButtons[viewIndex]->isVisible()) {
         m_imageToggleButtons[viewIndex]->move(x, 4);
         m_imageToggleButtons[viewIndex]->raise();
-        maxHeight = std::max(maxHeight, m_imageToggleButtons[viewIndex]->height());
+        maxHeight =
+            std::max(maxHeight, m_imageToggleButtons[viewIndex]->height());
         x += m_imageToggleButtons[viewIndex]->width() + 4;
-      }
-      if (m_exportButtons[viewIndex] &&
-          m_exportButtons[viewIndex]->isVisible()) {
-        m_exportButtons[viewIndex]->move(x, 4);
-        m_exportButtons[viewIndex]->raise();
-        maxHeight = std::max(maxHeight, m_exportButtons[viewIndex]->height());
-        x += m_exportButtons[viewIndex]->width() + 4;
       }
       if (m_imageSeriesButtons[viewIndex] &&
           m_imageSeriesButtons[viewIndex]->isVisible()) {
         m_imageSeriesButtons[viewIndex]->move(x, 4);
         m_imageSeriesButtons[viewIndex]->raise();
-        maxHeight = std::max(maxHeight, m_imageSeriesButtons[viewIndex]->height());
+        maxHeight =
+            std::max(maxHeight, m_imageSeriesButtons[viewIndex]->height());
         x += m_imageSeriesButtons[viewIndex]->width() + 4;
       }
 
-      // Second row: Line and Surface toggle buttons
-      int secondRowY = 4 + maxHeight + 4; // Below first row with 4px spacing
-      int x2 = 4;
       if (m_lineToggleButtons[viewIndex] &&
           m_lineToggleButtons[viewIndex]->isVisible()) {
-        m_lineToggleButtons[viewIndex]->move(x2, secondRowY);
+        m_lineToggleButtons[viewIndex]->move(x, 4);
         m_lineToggleButtons[viewIndex]->raise();
-        x2 += m_lineToggleButtons[viewIndex]->width() + 4;
+        maxHeight =
+            std::max(maxHeight, m_lineToggleButtons[viewIndex]->height());
+        x += m_lineToggleButtons[viewIndex]->width() + 4;
       }
+
+      // Second row: Surface toggle buttons
+      int secondRowY = 4 + maxHeight + 4; // Below first row with 4px spacing
+      int x2 = 4;
     }
     return maxHeight;
   };
@@ -4864,8 +4867,8 @@ void DicomViewer::updateInteractionButtonVisibility(int viewIndex) {
   }
 
   bool hasImageContent = isVolumeLoaded() || !m_dicomFiles.isEmpty();
-  bool show = hasImageContent && !m_isDVHView[viewIndex] &&
-              !m_isProfileView[viewIndex];
+  bool show =
+      hasImageContent && !m_isDVHView[viewIndex] && !m_isProfileView[viewIndex];
   if (m_is3DView[viewIndex])
     show = show && isVolumeLoaded();
 
@@ -4878,7 +4881,8 @@ void DicomViewer::updateInteractionButtonVisibility(int viewIndex) {
 
   // Show Image toggle button only in 3D view
   if (m_imageToggleButtons[viewIndex]) {
-    bool showImageToggle = m_is3DView[viewIndex] && hasImageContent && isVolumeLoaded();
+    bool showImageToggle =
+        m_is3DView[viewIndex] && hasImageContent && isVolumeLoaded();
     m_imageToggleButtons[viewIndex]->setVisible(showImageToggle);
     if (showImageToggle) {
       m_imageToggleButtons[viewIndex]->adjustSize();
@@ -4887,20 +4891,17 @@ void DicomViewer::updateInteractionButtonVisibility(int viewIndex) {
 
   // Show Line toggle button only in 3D view with RT Structure
   if (m_lineToggleButtons[viewIndex]) {
-    bool showLineToggle = m_is3DView[viewIndex] && hasImageContent && isVolumeLoaded() && m_rtstructLoaded;
+    bool showLineToggle = m_is3DView[viewIndex] && hasImageContent &&
+                          isVolumeLoaded() && m_rtstructLoaded;
     m_lineToggleButtons[viewIndex]->setVisible(showLineToggle);
     if (showLineToggle) {
       m_lineToggleButtons[viewIndex]->adjustSize();
     }
   }
 
-  // Show Export button only in 3D view
+  // Export button hidden - request to remove from UI
   if (m_exportButtons[viewIndex]) {
-    bool showExport = m_is3DView[viewIndex] && hasImageContent && isVolumeLoaded();
-    m_exportButtons[viewIndex]->setVisible(showExport);
-    if (showExport) {
-      m_exportButtons[viewIndex]->adjustSize();
-    }
+    m_exportButtons[viewIndex]->hide();
   }
 }
 
@@ -4963,14 +4964,14 @@ void DicomViewer::onImageToggleClicked(int viewIndex) {
   if (!m_is3DView[viewIndex])
     return;
 
-  // Toggle visibility
-  m_show3DImages[viewIndex] = !m_show3DImages[viewIndex];
-  m_show3DLines[viewIndex] = !m_show3DLines[viewIndex];
+  // Sync visibility with button state
+  if (m_imageToggleButtons[viewIndex]) {
+    m_show3DImages[viewIndex] = m_imageToggleButtons[viewIndex]->isChecked();
+  }
 
   // Update 3D widget
   if (m_3dWidgets[viewIndex]) {
     m_3dWidgets[viewIndex]->setShowImages(m_show3DImages[viewIndex]);
-    m_3dWidgets[viewIndex]->setShowLines(m_show3DLines[viewIndex]);
   }
 }
 
@@ -4980,8 +4981,10 @@ void DicomViewer::onLineToggleClicked(int viewIndex) {
   if (!m_is3DView[viewIndex])
     return;
 
-  // Toggle Line visibility only
-  m_show3DLines[viewIndex] = !m_show3DLines[viewIndex];
+  // Sync visibility with button state
+  if (m_lineToggleButtons[viewIndex]) {
+    m_show3DLines[viewIndex] = m_lineToggleButtons[viewIndex]->isChecked();
+  }
 
   // Update 3D widget
   if (m_3dWidgets[viewIndex]) {
@@ -5620,16 +5623,14 @@ void DicomViewer::copyDoseAt(int index) {
     updateColorBars();
     updateImage();
   });
-  connect(widget, &DoseItemWidget::visibilityChanged, this,
-          [this](bool) {
-            onDoseCalculateClicked();
-            updateDoseShiftLabels();
-          });
+  connect(widget, &DoseItemWidget::visibilityChanged, this, [this](bool) {
+    onDoseCalculateClicked();
+    updateDoseShiftLabels();
+  });
 
   // Connect save button
-  connect(widget, &DoseItemWidget::saveRequested, this, [this, widget]() {
-    onDoseSaveRequested(widget);
-  });
+  connect(widget, &DoseItemWidget::saveRequested, this,
+          [this, widget]() { onDoseSaveRequested(widget); });
 
   DoseItem newItem;
   newItem.volume = src.volume;
@@ -5666,10 +5667,9 @@ void DicomViewer::onDoseSaveRequested(DoseItemWidget *widget) {
     return;
 
   // Find the corresponding DoseItem
-  auto it = std::find_if(m_doseItems.begin(), m_doseItems.end(),
-                        [widget](const DoseItem &item) {
-                          return item.widget == widget;
-                        });
+  auto it = std::find_if(
+      m_doseItems.begin(), m_doseItems.end(),
+      [widget](const DoseItem &item) { return item.widget == widget; });
 
   if (it == m_doseItems.end()) {
     qWarning() << "DoseItem not found for widget";
@@ -5680,11 +5680,12 @@ void DicomViewer::onDoseSaveRequested(DoseItemWidget *widget) {
   DicomStudyInfo studyInfo = currentStudyInfo();
   QString patientKey;
   if (!studyInfo.patientName.isEmpty() && !studyInfo.patientID.isEmpty()) {
-    patientKey = QString("%1_%2").arg(studyInfo.patientName).arg(studyInfo.patientID);
+    patientKey =
+        QString("%1_%2").arg(studyInfo.patientName).arg(studyInfo.patientID);
   } else {
     QMessageBox::warning(this, tr("Save RT-Dose"),
-                        tr("Cannot save: No patient information available.\n"
-                           "Please load a patient study first."));
+                         tr("Cannot save: No patient information available.\n"
+                            "Please load a patient study first."));
     return;
   }
 
@@ -5703,7 +5704,8 @@ void DicomViewer::onDoseSaveRequested(DoseItemWidget *widget) {
 
     // Generate filename with timestamp
     QString calculationType = widget->name().replace(" ", "_");
-    QString timestamp = QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss");
+    QString timestamp =
+        QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss");
     QString baseName = QString("%1_%2.dcm").arg(calculationType).arg(timestamp);
     filename = QDir(rtdoseDir).filePath(baseName);
 
@@ -5743,10 +5745,12 @@ void DicomViewer::onDoseSaveRequested(DoseItemWidget *widget) {
       qWarning() << "DatabaseManager is NULL - cannot save to database";
     } else if (!m_databaseManager->isOpen()) {
       qWarning() << "DatabaseManager is not open - cannot save to database";
-      qWarning() << "Database path:" << QString::fromStdString(m_databaseManager->databasePath());
+      qWarning() << "Database path:"
+                 << QString::fromStdString(m_databaseManager->databasePath());
     } else {
       qDebug() << "DatabaseManager is ready, proceeding with save";
-      qDebug() << "Database path:" << QString::fromStdString(m_databaseManager->databasePath());
+      qDebug() << "Database path:"
+               << QString::fromStdString(m_databaseManager->databasePath());
 
       // Helper function to escape SQL strings (replace ' with '')
       auto escapeSql = [](const QString &str) -> std::string {
@@ -5763,13 +5767,17 @@ void DicomViewer::onDoseSaveRequested(DoseItemWidget *widget) {
       DicomStudyInfo studyInfo = currentStudyInfo();
       QString patientKey;
       if (!studyInfo.patientName.isEmpty() && !studyInfo.patientID.isEmpty()) {
-        patientKey = QString("%1_%2").arg(studyInfo.patientName).arg(studyInfo.patientID);
+        patientKey = QString("%1_%2")
+                         .arg(studyInfo.patientName)
+                         .arg(studyInfo.patientID);
       }
 
       qDebug() << "Calculation type:" << calculationType;
-      qDebug() << "Patient key:" << (patientKey.isEmpty() ? "NULL" : patientKey);
+      qDebug() << "Patient key:"
+               << (patientKey.isEmpty() ? "NULL" : patientKey);
       qDebug() << "File path:" << filename;
-      qDebug() << "Dose dimensions:" << dose.width() << "x" << dose.height() << "x" << dose.depth();
+      qDebug() << "Dose dimensions:" << dose.width() << "x" << dose.height()
+               << "x" << dose.depth();
       qDebug() << "Max dose:" << dose.maxDose();
 
       // Build SQL INSERT statement
@@ -5799,13 +5807,16 @@ void DicomViewer::onDoseSaveRequested(DoseItemWidget *widget) {
       sql << "'RTDOSE', ";
 
       // dimensions
-      sql << dose.width() << ", " << dose.height() << ", " << dose.depth() << ", ";
+      sql << dose.width() << ", " << dose.height() << ", " << dose.depth()
+          << ", ";
 
       // spacing
-      sql << dose.spacingX() << ", " << dose.spacingY() << ", " << dose.spacingZ() << ", ";
+      sql << dose.spacingX() << ", " << dose.spacingY() << ", "
+          << dose.spacingZ() << ", ";
 
       // origin
-      sql << dose.originX() << ", " << dose.originY() << ", " << dose.originZ() << ", ";
+      sql << dose.originX() << ", " << dose.originY() << ", " << dose.originZ()
+          << ", ";
 
       // max_dose
       sql << dose.maxDose() << ", ";
@@ -5818,7 +5829,8 @@ void DicomViewer::onDoseSaveRequested(DoseItemWidget *widget) {
       }
 
       // description
-      QString description = QString("Dose calculation: %1").arg(calculationType);
+      QString description =
+          QString("Dose calculation: %1").arg(calculationType);
       sql << "'" << escapeSql(description) << "'";
 
       sql << ");";
@@ -5842,17 +5854,18 @@ void DicomViewer::onDoseSaveRequested(DoseItemWidget *widget) {
       findStudySql << "path='" << escapeSql(directoryPath) << "'";
 
       if (!dose.frameOfReferenceUID().isEmpty()) {
-        findStudySql << " AND frame_uid='" << escapeSql(dose.frameOfReferenceUID()) << "'";
+        findStudySql << " AND frame_uid='"
+                     << escapeSql(dose.frameOfReferenceUID()) << "'";
       }
 
       findStudySql << " LIMIT 1;";
 
-      bool foundExisting = m_databaseManager->query(findStudySql.str(),
-        [&studyId](int argc, char** argv, char**) {
-          if (argc > 0 && argv[0]) {
-            studyId = std::atoi(argv[0]);
-          }
-        });
+      bool foundExisting = m_databaseManager->query(
+          findStudySql.str(), [&studyId](int argc, char **argv, char **) {
+            if (argc > 0 && argv[0]) {
+              studyId = std::atoi(argv[0]);
+            }
+          });
 
       // If not found, create new study
       if (studyId <= 0) {
@@ -5881,14 +5894,16 @@ void DicomViewer::onDoseSaveRequested(DoseItemWidget *widget) {
 
           // Get the study_id of the inserted record
           std::string getIdSql = "SELECT last_insert_rowid();";
-          m_databaseManager->query(getIdSql, [&studyId](int argc, char** argv, char**) {
-            if (argc > 0 && argv[0]) {
-              studyId = std::atoi(argv[0]);
-            }
-          });
+          m_databaseManager->query(getIdSql,
+                                   [&studyId](int argc, char **argv, char **) {
+                                     if (argc > 0 && argv[0]) {
+                                       studyId = std::atoi(argv[0]);
+                                     }
+                                   });
           qDebug() << "New Study ID:" << studyId;
         } else {
-          qWarning() << "Failed to create study:" << QString::fromStdString(m_databaseManager->lastError());
+          qWarning() << "Failed to create study:"
+                     << QString::fromStdString(m_databaseManager->lastError());
         }
       } else {
         qDebug() << "Reusing existing study ID:" << studyId;
@@ -5911,9 +5926,12 @@ void DicomViewer::onDoseSaveRequested(DoseItemWidget *widget) {
         sql << "'" << escapeSql(calculationType) << "', ";
         sql << "'" << escapeSql(filename) << "', ";
         sql << "'RTDOSE', ";
-        sql << dose.width() << ", " << dose.height() << ", " << dose.depth() << ", ";
-        sql << dose.spacingX() << ", " << dose.spacingY() << ", " << dose.spacingZ() << ", ";
-        sql << dose.originX() << ", " << dose.originY() << ", " << dose.originZ() << ", ";
+        sql << dose.width() << ", " << dose.height() << ", " << dose.depth()
+            << ", ";
+        sql << dose.spacingX() << ", " << dose.spacingY() << ", "
+            << dose.spacingZ() << ", ";
+        sql << dose.originX() << ", " << dose.originY() << ", "
+            << dose.originZ() << ", ";
         sql << dose.maxDose() << ", ";
 
         if (dose.frameOfReferenceUID().isEmpty()) {
@@ -5946,21 +5964,25 @@ void DicomViewer::onDoseSaveRequested(DoseItemWidget *widget) {
           if (m_databaseManager->exec(filesSql.str())) {
             qDebug() << "File registered in files table";
           } else {
-            qWarning() << "Failed to register file:" << QString::fromStdString(m_databaseManager->lastError());
+            qWarning() << "Failed to register file:"
+                       << QString::fromStdString(
+                              m_databaseManager->lastError());
           }
         }
 
         // Verify the save by querying the database
         std::string countSql = "SELECT COUNT(*) FROM dose_volumes;";
         int count = 0;
-        m_databaseManager->query(countSql, [&count](int argc, char** argv, char**) {
-          if (argc > 0 && argv[0]) {
-            count = std::atoi(argv[0]);
-          }
-        });
+        m_databaseManager->query(countSql,
+                                 [&count](int argc, char **argv, char **) {
+                                   if (argc > 0 && argv[0]) {
+                                     count = std::atoi(argv[0]);
+                                   }
+                                 });
         qDebug() << "Total dose_volumes records in database:" << count;
       } else {
-        QString errorMsg = QString::fromStdString(m_databaseManager->lastError());
+        QString errorMsg =
+            QString::fromStdString(m_databaseManager->lastError());
         qWarning() << "FAILED: Could not save dose volume to database";
         qWarning() << "SQLite error:" << errorMsg;
         qWarning() << "SQL was:" << sqlStr;
@@ -5968,18 +5990,19 @@ void DicomViewer::onDoseSaveRequested(DoseItemWidget *widget) {
     }
     qDebug() << "=== End Database Save Debug ===";
 
-    QMessageBox::information(this, tr("Save RT-Dose"),
-                            tr("Dose distribution saved successfully to:\n%1")
-                                .arg(filename));
+    QMessageBox::information(
+        this, tr("Save RT-Dose"),
+        tr("Dose distribution saved successfully to:\n%1").arg(filename));
   } else {
-    QMessageBox::warning(this, tr("Save RT-Dose"),
-                        tr("Failed to save dose distribution to:\n%1")
-                            .arg(filename));
+    QMessageBox::warning(
+        this, tr("Save RT-Dose"),
+        tr("Failed to save dose distribution to:\n%1").arg(filename));
   }
 }
 
 void DicomViewer::onDoseCalculateClicked() {
-  qDebug() << "onDoseCalculateClicked: m_doseItems.size =" << m_doseItems.size();
+  qDebug() << "onDoseCalculateClicked: m_doseItems.size ="
+           << m_doseItems.size();
   if (m_doseItems.empty()) {
     m_doseLoaded = false;
     m_doseVisible = false;
@@ -6024,7 +6047,8 @@ void DicomViewer::onDoseCalculateClicked() {
     bool any = false;
     for (const auto &it : m_doseItems) {
       bool isChecked = it.widget && it.widget->isChecked();
-      qDebug() << "    dose item:" << (it.widget ? it.widget->name() : "no-widget")
+      qDebug() << "    dose item:"
+               << (it.widget ? it.widget->name() : "no-widget")
                << "isChecked =" << isChecked;
       if (!isChecked)
         continue;
@@ -6082,7 +6106,8 @@ void DicomViewer::onDoseCalculateClicked() {
       m_resampledDose.clear();
       m_doseLoaded = false;
       m_doseVisible = false;
-      qDebug() << "  -> Set m_doseVisible = false because any = false (no checked items)";
+      qDebug() << "  -> Set m_doseVisible = false because any = false (no "
+                  "checked items)";
       if (m_doseRefSpinBox) {
         m_doseRefSpinBox->setValue(0.0);
       }
@@ -6630,10 +6655,8 @@ void DicomViewer::updateColorBars() {
 
   // Debug output
   qDebug() << "updateColorBars: hasDoseData=" << hasDoseData
-           << "m_doseVisible=" << m_doseVisible
-           << "defaultMax=" << defaultMax
-           << "minDose=" << minDose
-           << "maxDose=" << maxDose;
+           << "m_doseVisible=" << m_doseVisible << "defaultMax=" << defaultMax
+           << "minDose=" << minDose << "maxDose=" << maxDose;
 
   int count = 1;
   if (m_viewMode == ViewMode::Dual)
@@ -6684,11 +6707,12 @@ void DicomViewer::updateDoseShiftLabels() {
   }
 
   // Determine if dose mode needs indicator
-  bool hasModeInfo =
-      m_doseCalcMode == DoseCalcMode::BED || m_doseCalcMode == DoseCalcMode::EqD2;
+  bool hasModeInfo = m_doseCalcMode == DoseCalcMode::BED ||
+                     m_doseCalcMode == DoseCalcMode::EqD2;
 
   // Show only when dose overlay is relevant
-  bool shouldShow = (hasUserShift || hasModeInfo) && m_doseLoaded && m_doseVisible;
+  bool shouldShow =
+      (hasUserShift || hasModeInfo) && m_doseLoaded && m_doseVisible;
 
   for (int i = 0; i < VIEW_COUNT; ++i) {
     if (!m_doseShiftLabels[i])
@@ -6744,25 +6768,26 @@ QColor DicomViewer::getDoseColor(double doseGy, double maxDoseGy) const {
   QRgb rgb;
 
   switch (m_doseDisplayMode) {
-    case DoseResampledVolume::DoseDisplayMode::Colorful:
-      rgb = mapDoseToColorHSV(doseRatio);
-      break;
-    case DoseResampledVolume::DoseDisplayMode::Isodose:
-      rgb = mapDoseToIsodose(doseRatio);
-      break;
-    case DoseResampledVolume::DoseDisplayMode::Hot:
-      rgb = mapDoseToHot(doseRatio);
-      break;
-    case DoseResampledVolume::DoseDisplayMode::Simple:
-      // Simple mode: use red color with intensity based on dose
-      {
-        int intensity = static_cast<int>(std::clamp(doseRatio * 255.0f, 0.0f, 255.0f));
-        rgb = qRgba(intensity, 0, 0, 255);
-      }
-      break;
-    default:
-      rgb = mapDoseToColorHSV(doseRatio);
-      break;
+  case DoseResampledVolume::DoseDisplayMode::Colorful:
+    rgb = mapDoseToColorHSV(doseRatio);
+    break;
+  case DoseResampledVolume::DoseDisplayMode::Isodose:
+    rgb = mapDoseToIsodose(doseRatio);
+    break;
+  case DoseResampledVolume::DoseDisplayMode::Hot:
+    rgb = mapDoseToHot(doseRatio);
+    break;
+  case DoseResampledVolume::DoseDisplayMode::Simple:
+    // Simple mode: use red color with intensity based on dose
+    {
+      int intensity =
+          static_cast<int>(std::clamp(doseRatio * 255.0f, 0.0f, 255.0f));
+      rgb = qRgba(intensity, 0, 0, 255);
+    }
+    break;
+  default:
+    rgb = mapDoseToColorHSV(doseRatio);
+    break;
   }
 
   return QColor(qRed(rgb), qGreen(rgb), qBlue(rgb));
@@ -7216,8 +7241,9 @@ void DicomViewer::updateImageSeriesButtons() {
   QString modality;
   if (activeIndex >= 0 && activeIndex < m_imageSeriesModalities.size())
     modality = m_imageSeriesModalities.at(activeIndex);
-  QString tooltip = modality.isEmpty() ? label
-                                       : QStringLiteral("%1 (%2)").arg(label, modality);
+  QString tooltip = modality.isEmpty()
+                        ? label
+                        : QStringLiteral("%1 (%2)").arg(label, modality);
 
   bool hasImages = isVolumeLoaded() || !m_dicomFiles.isEmpty();
   for (int i = 0; i < VIEW_COUNT; ++i) {
@@ -7253,8 +7279,8 @@ void DicomViewer::showImageSeriesMenu(int viewIndex) {
     if (i >= 0 && i < m_imageSeriesModalities.size())
       modality = m_imageSeriesModalities.at(i);
     QString text = modality.isEmpty()
-                        ? label
-                        : QStringLiteral("%1 (%2)").arg(label, modality);
+                       ? label
+                       : QStringLiteral("%1 (%2)").arg(label, modality);
     QAction *action = menu.addAction(text);
     action->setData(i);
     if (i == m_activeImageSeriesIndex) {
@@ -7282,8 +7308,7 @@ bool DicomViewer::switchToImageSeries(int index) {
   if (index == m_activeImageSeriesIndex)
     return true;
   if (m_activeImageSeriesIndex >= 0 &&
-      m_activeImageSeriesIndex <
-          static_cast<int>(m_seriesVolumeCache.size()) &&
+      m_activeImageSeriesIndex < static_cast<int>(m_seriesVolumeCache.size()) &&
       isVolumeLoaded()) {
     m_seriesVolumeCache[m_activeImageSeriesIndex].volume = m_volume;
     m_seriesVolumeCache[m_activeImageSeriesIndex].prepared = true;
@@ -7546,6 +7571,10 @@ void DicomViewer::setViewTo3D(int viewIndex) {
     m_3dWidgets[viewIndex]->setShowImages(m_show3DImages[viewIndex]);
     m_3dWidgets[viewIndex]->setShowLines(m_show3DLines[viewIndex]);
     m_3dWidgets[viewIndex]->setShowSurfaces(false);
+    if (m_imageToggleButtons[viewIndex])
+      m_imageToggleButtons[viewIndex]->setChecked(m_show3DImages[viewIndex]);
+    if (m_lineToggleButtons[viewIndex])
+      m_lineToggleButtons[viewIndex]->setChecked(m_show3DLines[viewIndex]);
   }
   updateDoseShiftLabels();
   updateInteractionButtonVisibility(viewIndex);
@@ -7638,7 +7667,8 @@ bool DicomViewer::switchViewContentFromString(int viewIndex,
   DicomVolume::Orientation desired = m_viewOrientations[viewIndex];
   if (key == QStringLiteral("axial") || key == QStringLiteral("ax")) {
     desired = DicomVolume::Orientation::Axial;
-  } else if (key == QStringLiteral("sagittal") || key == QStringLiteral("sag")) {
+  } else if (key == QStringLiteral("sagittal") ||
+             key == QStringLiteral("sag")) {
     desired = DicomVolume::Orientation::Sagittal;
   } else if (key == QStringLiteral("coronal") || key == QStringLiteral("cor")) {
     desired = DicomVolume::Orientation::Coronal;
@@ -7751,8 +7781,8 @@ void DicomViewer::onShowDVH() {
     }
     index = fallback;
     m_activeViewIndex = index;
-    qDebug() << QString("Adjusted DVH view index to %1 due to layout")
-                    .arg(index);
+    qDebug()
+        << QString("Adjusted DVH view index to %1 due to layout").arg(index);
   }
 
   if (index < 0 || index >= VIEW_COUNT) {
@@ -8187,8 +8217,7 @@ void DicomViewer::computeDoseProfile() {
     auto appendSample = [&](double posMm) {
       DoseProfileWindow::SamplePoint sample;
       sample.positionMm = posMm;
-      const QVector3D patientPoint =
-          m_profileStartPatient + direction * posMm;
+      const QVector3D patientPoint = m_profileStartPatient + direction * posMm;
       const QVector3D voxelPoint =
           m_volume.patientToVoxelContinuous(patientPoint);
       if (auto ct = sampleCtValue(voxelPoint))
@@ -8229,9 +8258,10 @@ void DicomViewer::loadProfileLinePresets() {
           settings.value(base + QStringLiteral("/valid"), false).toBool();
       if (!valid)
         continue;
-      const bool hasStart = settings.contains(base + QStringLiteral("/startX")) &&
-                            settings.contains(base + QStringLiteral("/startY")) &&
-                            settings.contains(base + QStringLiteral("/startZ"));
+      const bool hasStart =
+          settings.contains(base + QStringLiteral("/startX")) &&
+          settings.contains(base + QStringLiteral("/startY")) &&
+          settings.contains(base + QStringLiteral("/startZ"));
       const bool hasEnd = settings.contains(base + QStringLiteral("/endX")) &&
                           settings.contains(base + QStringLiteral("/endY")) &&
                           settings.contains(base + QStringLiteral("/endZ"));
@@ -8244,10 +8274,10 @@ void DicomViewer::loadProfileLinePresets() {
           settings.value(base + QStringLiteral("/startX")).toDouble(),
           settings.value(base + QStringLiteral("/startY")).toDouble(),
           settings.value(base + QStringLiteral("/startZ")).toDouble());
-      entry.endPatient = QVector3D(
-          settings.value(base + QStringLiteral("/endX")).toDouble(),
-          settings.value(base + QStringLiteral("/endY")).toDouble(),
-          settings.value(base + QStringLiteral("/endZ")).toDouble());
+      entry.endPatient =
+          QVector3D(settings.value(base + QStringLiteral("/endX")).toDouble(),
+                    settings.value(base + QStringLiteral("/endY")).toDouble(),
+                    settings.value(base + QStringLiteral("/endZ")).toDouble());
       m_savedProfileLines[view][slot] = entry;
     }
     updateProfileSlotButtons(view);
@@ -8261,9 +8291,8 @@ void DicomViewer::writeProfileLineSlot(int viewIndex, int slotIndex) {
     return;
 
   QSettings settings(QStringLiteral("ShioRIS3"), QStringLiteral("ShioRIS3"));
-  const QString base = QStringLiteral("doseProfile/view%1/slot%2")
-                           .arg(viewIndex)
-                           .arg(slotIndex);
+  const QString base =
+      QStringLiteral("doseProfile/view%1/slot%2").arg(viewIndex).arg(slotIndex);
   const SavedProfileLine &slot = m_savedProfileLines[viewIndex][slotIndex];
   if (!slot.valid) {
     settings.remove(base);
@@ -8611,78 +8640,83 @@ void DicomViewer::onSlicePositionToggled(bool checked) {
 // 6518行目周辺の getCurrentVolume() メソッドを以下に置き換え:
 
 cv::Mat DicomViewer::getCurrentVolume() const {
-    // DicomVolumeが読み込まれている場合
-    if (isVolumeLoaded()) {
-        qDebug() << "Getting volume from m_volume (3D volume loaded)";
-        
-        try {
-            int width = m_volume.width();
-            int height = m_volume.height(); 
-            int depth = m_volume.depth();
-            
-            if (width <= 0 || height <= 0 || depth <= 0) {
-                qWarning() << "Invalid volume dimensions:" << width << "x" << height << "x" << depth;
-                return cv::Mat();
-            }
-            
-            qDebug() << "Volume dimensions:" << width << "x" << height << "x" << depth;
-            
-            // OpenCVの3Dボリューム作成
-            int sizes[] = {depth, height, width};
-            cv::Mat volume(3, sizes, CV_16SC1);
-            
-            // DicomVolumeからデータをコピー
-            // 注意: DicomVolumeの内部実装に依存するため、適宜調整が必要
-            for (int z = 0; z < depth; ++z) {
-                // 各スライスを取得してコピー
-                QImage slice = m_volume.getSlice(z, DicomVolume::Orientation::Axial, 
-                                               m_windowSlider ? m_windowSlider->value() : 256, 
-                                               m_levelSlider ? m_levelSlider->value() : 128);
-                
-                if (slice.isNull()) {
-                    qWarning() << "Failed to get slice" << z;
-                    continue;
-                }
-                
-                // QImageからOpenCV Matに変換（簡易実装）
-                if (slice.format() != QImage::Format_Grayscale8) {
-                    slice = slice.convertToFormat(QImage::Format_Grayscale8);
-                }
-                
-                for (int y = 0; y < height && y < slice.height(); ++y) {
-                    for (int x = 0; x < width && x < slice.width(); ++x) {
-                        // グレースケール値を16bitに変換（CT値範囲に調整）
-                        uchar gray = slice.pixelColor(x, y).red();
-                        int16_t ctValue = static_cast<int16_t>(gray - 128) * 16; // 簡易的なCT値変換
-                        volume.at<int16_t>(z, y, x) = ctValue;
-                    }
-                }
-            }
-            
-            qDebug() << "Volume created successfully from DicomVolume";
-            return volume;
-            
-        } catch (const std::exception &e) {
-            qCritical() << "Error creating volume from DicomVolume:" << e.what();
-            return cv::Mat();
+  // DicomVolumeが読み込まれている場合
+  if (isVolumeLoaded()) {
+    qDebug() << "Getting volume from m_volume (3D volume loaded)";
+
+    try {
+      int width = m_volume.width();
+      int height = m_volume.height();
+      int depth = m_volume.depth();
+
+      if (width <= 0 || height <= 0 || depth <= 0) {
+        qWarning() << "Invalid volume dimensions:" << width << "x" << height
+                   << "x" << depth;
+        return cv::Mat();
+      }
+
+      qDebug() << "Volume dimensions:" << width << "x" << height << "x"
+               << depth;
+
+      // OpenCVの3Dボリューム作成
+      int sizes[] = {depth, height, width};
+      cv::Mat volume(3, sizes, CV_16SC1);
+
+      // DicomVolumeからデータをコピー
+      // 注意: DicomVolumeの内部実装に依存するため、適宜調整が必要
+      for (int z = 0; z < depth; ++z) {
+        // 各スライスを取得してコピー
+        QImage slice =
+            m_volume.getSlice(z, DicomVolume::Orientation::Axial,
+                              m_windowSlider ? m_windowSlider->value() : 256,
+                              m_levelSlider ? m_levelSlider->value() : 128);
+
+        if (slice.isNull()) {
+          qWarning() << "Failed to get slice" << z;
+          continue;
         }
-    }
-    
-    // 単一ファイルまたは複数ファイルが読み込まれている場合
-    if (!m_dicomFiles.isEmpty()) {
-        qDebug() << "Getting volume from m_dicomFiles:" << m_dicomFiles.size() << "files";
-        
-        if (m_dicomFiles.size() == 1) {
-            // 単一スライスの場合
-            return getSingleSliceAsMatrix();
-        } else {
-            // 複数スライスから3Dボリューム構築
-            return buildVolumeFromFiles();
+
+        // QImageからOpenCV Matに変換（簡易実装）
+        if (slice.format() != QImage::Format_Grayscale8) {
+          slice = slice.convertToFormat(QImage::Format_Grayscale8);
         }
+
+        for (int y = 0; y < height && y < slice.height(); ++y) {
+          for (int x = 0; x < width && x < slice.width(); ++x) {
+            // グレースケール値を16bitに変換（CT値範囲に調整）
+            uchar gray = slice.pixelColor(x, y).red();
+            int16_t ctValue =
+                static_cast<int16_t>(gray - 128) * 16; // 簡易的なCT値変換
+            volume.at<int16_t>(z, y, x) = ctValue;
+          }
+        }
+      }
+
+      qDebug() << "Volume created successfully from DicomVolume";
+      return volume;
+
+    } catch (const std::exception &e) {
+      qCritical() << "Error creating volume from DicomVolume:" << e.what();
+      return cv::Mat();
     }
-    
-    qWarning() << "No volume or files available";
-    return cv::Mat();
+  }
+
+  // 単一ファイルまたは複数ファイルが読み込まれている場合
+  if (!m_dicomFiles.isEmpty()) {
+    qDebug() << "Getting volume from m_dicomFiles:" << m_dicomFiles.size()
+             << "files";
+
+    if (m_dicomFiles.size() == 1) {
+      // 単一スライスの場合
+      return getSingleSliceAsMatrix();
+    } else {
+      // 複数スライスから3Dボリューム構築
+      return buildVolumeFromFiles();
+    }
+  }
+
+  qWarning() << "No volume or files available";
+  return cv::Mat();
 }
 
 cv::Mat DicomViewer::getSingleSliceAsMatrix() const {
@@ -8746,7 +8780,8 @@ cv::Mat DicomViewer::buildVolumeFromFiles() const {
     if (!sliceReader.loadDicomFile(m_dicomFiles.at(z)))
       return cv::Mat();
     if (m_windowSlider && m_levelSlider)
-      sliceReader.setWindowLevel(m_windowSlider->value(), m_levelSlider->value());
+      sliceReader.setWindowLevel(m_windowSlider->value(),
+                                 m_levelSlider->value());
     QImage image = sliceReader.getImage();
     if (image.isNull())
       return cv::Mat();
@@ -8768,12 +8803,11 @@ cv::Mat DicomViewer::buildVolumeFromFiles() const {
   return volume;
 }
 
-
 void DicomViewer::onDoseIsosurfaceClicked() {
   // Check if dose is loaded
   if (!m_doseLoaded || m_doseItems.empty()) {
     QMessageBox::warning(this, tr("3D Isosurface"),
-                        tr("Please load and calculate dose first."));
+                         tr("Please load and calculate dose first."));
     return;
   }
 
@@ -8781,14 +8815,14 @@ void DicomViewer::onDoseIsosurfaceClicked() {
   RTDoseVolume *activeDose = nullptr;
   for (const auto &item : m_doseItems) {
     if (item.widget && item.widget->isChecked()) {
-      activeDose = const_cast<RTDoseVolume*>(&item.dose);
+      activeDose = const_cast<RTDoseVolume *>(&item.dose);
       break;
     }
   }
 
   if (!activeDose || activeDose->data().empty()) {
     QMessageBox::warning(this, tr("3D Isosurface"),
-                        tr("No active dose volume found."));
+                         tr("No active dose volume found."));
     return;
   }
 
@@ -8799,8 +8833,9 @@ void DicomViewer::onDoseIsosurfaceClicked() {
 
   // Check if reference dose is set
   if (m_doseReference <= 0.0) {
-    QMessageBox::warning(this, tr("3D Isosurface"),
-                        tr("Please set the reference dose (100% =) in the left panel first."));
+    QMessageBox::warning(
+        this, tr("3D Isosurface"),
+        tr("Please set the reference dose (100% =) in the left panel first."));
     return;
   }
 
@@ -8808,26 +8843,27 @@ void DicomViewer::onDoseIsosurfaceClicked() {
   double referenceDoseGy = m_doseReference;
   QString colormapMode;
   switch (m_doseDisplayMode) {
-    case DoseResampledVolume::DoseDisplayMode::Colorful:
-      colormapMode = tr("Colorful (HSV)");
-      break;
-    case DoseResampledVolume::DoseDisplayMode::Isodose:
-      colormapMode = tr("Isodose");
-      break;
-    case DoseResampledVolume::DoseDisplayMode::Hot:
-      colormapMode = tr("Hot");
-      break;
-    case DoseResampledVolume::DoseDisplayMode::Simple:
-      colormapMode = tr("Simple (Red)");
-      break;
-    default:
-      colormapMode = tr("Unknown");
-      break;
+  case DoseResampledVolume::DoseDisplayMode::Colorful:
+    colormapMode = tr("Colorful (HSV)");
+    break;
+  case DoseResampledVolume::DoseDisplayMode::Isodose:
+    colormapMode = tr("Isodose");
+    break;
+  case DoseResampledVolume::DoseDisplayMode::Hot:
+    colormapMode = tr("Hot");
+    break;
+  case DoseResampledVolume::DoseDisplayMode::Simple:
+    colormapMode = tr("Simple (Red)");
+    break;
+  default:
+    colormapMode = tr("Unknown");
+    break;
   }
 
-  QLabel *infoLabel = new QLabel(tr("Reference Dose (100%%): %1 Gy | Colormap: %2")
-                                  .arg(referenceDoseGy, 0, 'f', 2)
-                                  .arg(colormapMode));
+  QLabel *infoLabel =
+      new QLabel(tr("Reference Dose (100%%): %1 Gy | Colormap: %2")
+                     .arg(referenceDoseGy, 0, 'f', 2)
+                     .arg(colormapMode));
   layout->addWidget(infoLabel);
 
   // Isodose level input (percentage-based)
@@ -8835,7 +8871,8 @@ void DicomViewer::onDoseIsosurfaceClicked() {
   QVBoxLayout *levelLayout = new QVBoxLayout(levelGroup);
 
   QLineEdit *levelsEdit = new QLineEdit("10, 30, 50, 70, 90, 100");
-  levelsEdit->setPlaceholderText(tr("Enter percentage levels separated by commas"));
+  levelsEdit->setPlaceholderText(
+      tr("Enter percentage levels separated by commas"));
   levelLayout->addWidget(new QLabel(tr("Dose values (% of reference dose):")));
   levelLayout->addWidget(levelsEdit);
   layout->addWidget(levelGroup);
@@ -8847,22 +8884,24 @@ void DicomViewer::onDoseIsosurfaceClicked() {
   opacitySlider->setRange(10, 100);
   opacitySlider->setValue(50);
   QLabel *opacityValueLabel = new QLabel("50%");
-  connect(opacitySlider, &QSlider::valueChanged, [opacityValueLabel](int value) {
-    opacityValueLabel->setText(QString("%1%").arg(value));
-  });
+  connect(opacitySlider, &QSlider::valueChanged,
+          [opacityValueLabel](int value) {
+            opacityValueLabel->setText(QString("%1%").arg(value));
+          });
   opacityLayout->addWidget(opacitySlider);
   opacityLayout->addWidget(opacityValueLabel);
   layout->addLayout(opacityLayout);
 
   // Add explanation label for automatic opacity scaling
-  QLabel *explanationLabel = new QLabel(tr("※ 高線量ほど自動的に不透明度が高くなります（最小20%～最大上記設定値）"));
+  QLabel *explanationLabel = new QLabel(tr(
+      "※ 高線量ほど自動的に不透明度が高くなります（最小20%～最大上記設定値）"));
   explanationLabel->setWordWrap(true);
   explanationLabel->setStyleSheet("color: #666; font-size: 10pt;");
   layout->addWidget(explanationLabel);
 
   // Buttons
-  QDialogButtonBox *buttonBox = new QDialogButtonBox(
-      QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+  QDialogButtonBox *buttonBox =
+      new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
   connect(buttonBox, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
   connect(buttonBox, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
   layout->addWidget(buttonBox);
@@ -8872,11 +8911,11 @@ void DicomViewer::onDoseIsosurfaceClicked() {
 
   // Parse isodose levels (percentage values)
   QStringList levelStrings = levelsEdit->text().split(',', Qt::SkipEmptyParts);
-  QVector<double> levels;  // Dose levels in Gy
+  QVector<double> levels; // Dose levels in Gy
   for (const QString &str : levelStrings) {
     bool ok;
     double percentValue = str.trimmed().toDouble(&ok);
-    if (ok && percentValue > 0.0 && percentValue <= 200.0) {  // Allow up to 200%
+    if (ok && percentValue > 0.0 && percentValue <= 200.0) { // Allow up to 200%
       // Convert percentage to Gy using reference dose
       double doseGy = (percentValue / 100.0) * referenceDoseGy;
       levels.append(doseGy);
@@ -8884,8 +8923,10 @@ void DicomViewer::onDoseIsosurfaceClicked() {
   }
 
   if (levels.isEmpty()) {
-    QMessageBox::warning(this, tr("3D Isosurface"),
-                        tr("No valid isodose levels entered.\nPlease enter percentage values (e.g., 10, 30, 50, 70, 90, 100)."));
+    QMessageBox::warning(
+        this, tr("3D Isosurface"),
+        tr("No valid isodose levels entered.\nPlease enter percentage values "
+           "(e.g., 10, 30, 50, 70, 90, 100)."));
     return;
   }
 
@@ -8893,7 +8934,8 @@ void DicomViewer::onDoseIsosurfaceClicked() {
 
   // Generate isosurfaces
   m_doseIsosurfaces.clear();
-  QProgressDialog progress(tr("Generating isosurfaces..."), tr("Cancel"), 0, levels.size(), this);
+  QProgressDialog progress(tr("Generating isosurfaces..."), tr("Cancel"), 0,
+                           levels.size(), this);
   progress.setWindowModality(Qt::WindowModal);
 
   // Determine min and max dose levels for automatic opacity scaling
@@ -8934,19 +8976,11 @@ void DicomViewer::onDoseIsosurfaceClicked() {
     double sliceDir[3] = {0.0, 0.0, 1.0};
 
     // Generate mesh using Marching Cubes
-    surface.generateIsosurface(
-        activeDose->data(),
-        levels[i],
-        activeDose->originX(),
-        activeDose->originY(),
-        activeDose->originZ(),
-        activeDose->spacingX(),
-        activeDose->spacingY(),
-        activeDose->spacingZ(),
-        rowDir,
-        colDir,
-        sliceDir
-    );
+    surface.generateIsosurface(activeDose->data(), levels[i],
+                               activeDose->originX(), activeDose->originY(),
+                               activeDose->originZ(), activeDose->spacingX(),
+                               activeDose->spacingY(), activeDose->spacingZ(),
+                               rowDir, colDir, sliceDir);
 
     // 患者座標系から3Dウィジェット座標系に変換
     if (!surface.isEmpty()) {
@@ -8964,11 +8998,15 @@ void DicomViewer::onDoseIsosurfaceClicked() {
     }
   }
 
-  QMessageBox::information(this, tr("3D Isosurface"),
-                          tr("Generated %1 isosurface(s) with %2 total triangles.")
-                          .arg(m_doseIsosurfaces.size())
-                          .arg(std::accumulate(m_doseIsosurfaces.begin(), m_doseIsosurfaces.end(), 0,
-                               [](int sum, const DoseIsosurface &s) { return sum + s.triangleCount(); })));
+  QMessageBox::information(
+      this, tr("3D Isosurface"),
+      tr("Generated %1 isosurface(s) with %2 total triangles.")
+          .arg(m_doseIsosurfaces.size())
+          .arg(std::accumulate(m_doseIsosurfaces.begin(),
+                               m_doseIsosurfaces.end(), 0,
+                               [](int sum, const DoseIsosurface &s) {
+                                 return sum + s.triangleCount();
+                               })));
 }
 
 void DicomViewer::onExportButtonClicked(int viewIndex) {
@@ -8988,14 +9026,17 @@ void DicomViewer::onExportButtonClicked(int viewIndex) {
   }
 
   // Get 3D data from OpenGL widget
-  const StructureLine3DList& structureLines = m_3dWidgets[viewIndex]->getStructureLines();
-  const QVector<DoseIsosurface>& isosurfaces = m_3dWidgets[viewIndex]->getDoseIsosurfaces();
+  const StructureLine3DList &structureLines =
+      m_3dWidgets[viewIndex]->getStructureLines();
+  const QVector<DoseIsosurface> &isosurfaces =
+      m_3dWidgets[viewIndex]->getDoseIsosurfaces();
 
   // Check if there's any data to export
   if (structureLines.isEmpty() && isosurfaces.isEmpty()) {
     QMessageBox::information(this, tr("Export USDZ"),
-                            tr("No 3D data available to export.\n\n"
-                               "Please load RT Structure contours or generate dose isosurfaces first."));
+                             tr("No 3D data available to export.\n\n"
+                                "Please load RT Structure contours or generate "
+                                "dose isosurfaces first."));
     return;
   }
 
@@ -9007,11 +9048,8 @@ void DicomViewer::onExportButtonClicked(int viewIndex) {
   }
 
   QString filename = QFileDialog::getSaveFileName(
-      this,
-      tr("Export 3D Data to USDZ for Vision Pro"),
-      defaultFileName,
-      tr("USDZ Files (*.usdz);;All Files (*)")
-  );
+      this, tr("Export 3D Data to USDZ for Vision Pro"), defaultFileName,
+      tr("USDZ Files (*.usdz);;All Files (*)"));
 
   if (filename.isEmpty()) {
     return; // User cancelled
@@ -9023,7 +9061,7 @@ void DicomViewer::onExportButtonClicked(int viewIndex) {
   }
 
   // Get CT volume data if available
-  const DicomVolume* ctVolumePtr = isVolumeLoaded() ? &m_volume : nullptr;
+  const DicomVolume *ctVolumePtr = isVolumeLoaded() ? &m_volume : nullptr;
 
   // Get window/level settings for CT display from UI controls
   double ctWindow = 400.0;
@@ -9050,38 +9088,43 @@ void DicomViewer::onExportButtonClicked(int viewIndex) {
     if (ctVolumePtr) {
       // Count how many slices are actually exported
       int numSlices = 0;
-      if (axialIndex >= 0 && axialIndex < ctVolumePtr->depth()) numSlices++;
-      if (sagittalIndex >= 0 && sagittalIndex < ctVolumePtr->width()) numSlices++;
-      if (coronalIndex >= 0 && coronalIndex < ctVolumePtr->height()) numSlices++;
+      if (axialIndex >= 0 && axialIndex < ctVolumePtr->depth())
+        numSlices++;
+      if (sagittalIndex >= 0 && sagittalIndex < ctVolumePtr->width())
+        numSlices++;
+      if (coronalIndex >= 0 && coronalIndex < ctVolumePtr->height())
+        numSlices++;
 
       exportedData = tr("Exported data includes:\n"
-                       "- %1 CT image slice(s) (Axial, Sagittal, Coronal)\n"
-                       "- %2 RT Structure contour(s)\n"
-                       "- %3 Dose isosurface(s)")
-                       .arg(numSlices)
-                       .arg(structureLines.size())
-                       .arg(isosurfaces.size());
+                        "- %1 CT image slice(s) (Axial, Sagittal, Coronal)\n"
+                        "- %2 RT Structure contour(s)\n"
+                        "- %3 Dose isosurface(s)")
+                         .arg(numSlices)
+                         .arg(structureLines.size())
+                         .arg(isosurfaces.size());
     } else {
       exportedData = tr("Exported data includes:\n"
-                       "- %1 RT Structure contour(s)\n"
-                       "- %2 Dose isosurface(s)")
-                       .arg(structureLines.size())
-                       .arg(isosurfaces.size());
+                        "- %1 RT Structure contour(s)\n"
+                        "- %2 Dose isosurface(s)")
+                         .arg(structureLines.size())
+                         .arg(isosurfaces.size());
     }
 
     QMessageBox::information(this, tr("Export Successful"),
-                            tr("3D data exported successfully to:\n%1\n\n"
-                               "You can now view this file on Vision Pro or other AR/VR devices.\n\n"
-                               "%2")
-                            .arg(filename)
-                            .arg(exportedData));
+                             tr("3D data exported successfully to:\n%1\n\n"
+                                "You can now view this file on Vision Pro or "
+                                "other AR/VR devices.\n\n"
+                                "%2")
+                                 .arg(filename)
+                                 .arg(exportedData));
   } else {
-    QMessageBox::warning(this, tr("Export Failed"),
-                        tr("Failed to export 3D data to USDZ file.\n\n"
-                           "Please check:\n"
-                           "- Write permission to the output directory\n"
-                           "- Disk space availability\n"
-                           "- System 'zip' command is available (for best compatibility)"));
+    QMessageBox::warning(
+        this, tr("Export Failed"),
+        tr("Failed to export 3D data to USDZ file.\n\n"
+           "Please check:\n"
+           "- Write permission to the output directory\n"
+           "- Disk space availability\n"
+           "- System 'zip' command is available (for best compatibility)"));
   }
 }
 
